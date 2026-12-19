@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AI Agentic Mecha Hand Controller — Heavy Rig</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #04060b; color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Segoe UI", sans-serif;
+      user-select: none;
+    }
+    #video { display: none; }
+    #camCanvas, #fxCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      pointer-events: none;
+    }
+    #camCanvas { z-index: 1; }
+    #fxCanvas { z-index: 4; }
+
+    .mecha-panel {
+      position: fixed; left: 14px; top: 14px; bottom: 82px;
+      width: min(37vw, 470px); z-index: 10;
+      border-radius: 18px; overflow: hidden;
+      background: radial-gradient(circle at 50% 24%, rgba(56, 189, 248, 0.16), rgba(4, 7, 15, 0.96));
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      box-shadow: 0 26px 68px rgba(0, 0, 0, 0.78), inset 0 0 36px rgba(56, 189, 248, 0.08);
+    }
+    #threeMount { width: 100%; height: 100%; }
+    .mecha-hud {
+      position: absolute; left: 12px; right: 12px; top: 12px;
+      display: flex; justify-content: space-between; gap: 8px; pointer-events: none;
+    }
+    .hud-card {
+      background: rgba(5, 10, 20, 0.82);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 10px; padding: 7px 10px; font-size: 10px; line-height: 1.45;
+    }
+    .hud-card strong { color: #38bdf8; }
+    .mecha-footer {
+      position: absolute; left: 12px; right: 12px; bottom: 10px;
+      display: flex; justify-content: space-between; font-size: 10px;
+      color: #7dd3fc; pointer-events: none;
+    }
+
+    .console-panel {
+      position: fixed; right: 14px; top: 14px;
+      width: min(33vw, 410px); max-height: 52vh; z-index: 12;
+      border-radius: 16px; overflow: hidden;
+      background: rgba(6, 9, 17, 0.86);
+      border: 1px solid rgba(251, 146, 60, 0.4);
+      box-shadow: 0 20px 52px rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(12px);
+      display: flex; flex-direction: column;
+    }
+    .console-head {
+      display: flex; justify-content: space-between;
+      padding: 8px 12px; font-size: 10.5px; font-weight: 800;
+      background: rgba(251, 146, 60, 0.14); color: #fdba74;
+      border-bottom: 1px solid rgba(251, 146, 60, 0.22);
+    }
+    .console-body {
+      padding: 10px 12px; font-size: 10.5px; line-height: 1.5;
+      color: #cbd5e1; overflow: hidden;
+    }
+    .tag-ok { color: #34d399; }
+    .tag-warn { color: #fbbf24; }
+    .tag-cyan { color: #38bdf8; }
+
+    .dock {
+      position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 25;
+      display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+      background: rgba(6, 10, 18, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(14px);
+      padding: 8px 12px; border-radius: 999px;
+    }
+    button {
+      background: rgba(255, 255, 255, 0.08); color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 7px 12px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 800; cursor: pointer;
+    }
+    button.active { background: #fb923c; color: #090c14; border-color: #fed7aa; }
+    button.primary { background: linear-gradient(135deg, #38bdf8, #fb923c); color: #05070d; border: none; font-weight: 900; }
+    button.stop { background: #ef4444; color: #fff; border: none; }
+
+    @media (max-width: 900px) {
+      .mecha-panel { width: 48vw; height: 48vh; bottom: auto; }
+      .console-panel { width: 44vw; max-height: 36vh; }
+    }
+  </style>
+</head>
+<body>
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="camCanvas"></canvas>
+  <canvas id="fxCanvas"></canvas>
+
+  <div class="mecha-panel">
+    <div id="threeMount"></div>
+    <div class="mecha-hud">
+      <div class="hud-card">
+        <div><strong>RIG:</strong> <span id="agentState">STANDBY</span></div>
+        <div><strong>TASK:</strong> <span id="agentTask">SCAN_GRID</span></div>
+      </div>
+      <div class="hud-card" style="text-align:right;">
+        <div><strong>FPS:</strong> <span id="fpsLabel">--</span></div>
+        <div><strong>LOCK:</strong> <span id="confLabel">0%</span></div>
+      </div>
+    </div>
+    <div class="mecha-footer">
+      <span>AEGIS-MK IX</span>
+      <span id="gestureBadge">GESTURE: 5</span>
+    </div>
+  </div>
+
+  <div class="console-panel">
+    <div class="console-head">
+      <span>AGENT · TELEMETRY</span>
+      <span id="camStatus">CAM: OFF</span>
+    </div>
+    <div class="console-body" id="consoleLog"></div>
+  </div>
+
+  <div class="dock">
+    <button class="primary" id="btnCam">START CAM</button>
+    <button class="active" data-action="scan">SCAN (5)</button>
+    <button data-action="aim">AIM (1)</button>
+    <button data-action="recon">RECON (2)</button>
+    <button data-action="guard">GUARD (3)</button>
+    <button data-action="overdrive">OVERDRIVE (4)</button>
+    <button data-action="lift">HEAVY LIFT (0)</button>
+    <button id="btnSnap">SNAP</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+    import { RoomEnvironment } from 'https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/environments/RoomEnvironment.js';
+    import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
+
+    const video = document.getElementById('video');
+    const camCanvas = document.getElementById('camCanvas');
+    const cctx = camCanvas.getContext('2d', { alpha: false });
+    const fxCanvas = document.getElementById('fxCanvas');
+    const fctx = fxCanvas.getContext('2d');
+    const threeMount = document.getElementById('threeMount');
+
+    const btnCam = document.getElementById('btnCam');
+    const btnSnap = document.getElementById('btnSnap');
+    const camStatus = document.getElementById('camStatus');
+    const agentState = document.getElementById('agentState');
+    const agentTask = document.getElementById('agentTask');
+    const fpsLabel = document.getElementById('fpsLabel');
+    const confLabel = document.getElementById('confLabel');
+    const gestureBadge = document.getElementById('gestureBadge');
+    const consoleLog = document.getElementById('consoleLog');
+
+    const ACTIONS = {
+      scan:      { label: 'STANDBY',    task: 'SCAN_GRID',      color: 0x38bdf8, shL: 0.22, elL: -0.35, shR: -0.22, elR: -0.35, torsoY: 0,    lift: 0,    thrust: 0.25 },
+      aim:       { label: 'TARGETING',  task: 'AIM_LOCK',       color: 0xf97316, shL: 0.35, elL: -0.5,  shR: -1.48, elR: -0.15, torsoY: 0.42, lift: 0.08, thrust: 0.45 },
+      recon:     { label: 'SCOUTING',   task: 'RECON_PULSE',    color: 0x22d3ee, shL: -0.75,elL: -0.6,  shR: 0.55,  elR: -0.45, torsoY: -0.35,lift: 0.18, thrust: 0.6 },
+      guard:     { label: 'AEGIS',      task: 'SHIELD_MATRIX',  color: 0x60a5fa, shL: -1.15,elL: -1.15, shR: -1.15, elR: -1.15, torsoY: 0,    lift: 0.05, thrust: 0.35 },
+      overdrive: { label: 'OVERDRIVE',  task: 'THRUST_SURGE',   color: 0xf43f5e, shL: -1.65,elL: -0.25, shR: 1.45,  elR: -0.25, torsoY: 0.18, lift: 0.45, thrust: 1.0 },
+      lift:      { label: 'HEAVY_LIFT', task: 'LOAD_ELEVATION', color: 0xfbbf24, shL: -2.05,elL: -0.55, shR: -2.05, elR: -0.55, torsoY: 0,    lift: 0.55, thrust: 0.85 }
+    };
+
+    let currentAction = 'scan';
+    let handLandmarker = null;
+    let stream = null;
+    let running = false;
+    let lastDetectAt = 0;
+    let hands = [];
+
+    // Procedural PBR armor bump & roughness textures
+    function createArmorTextures() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = '#7a7a7a';
+      g.fillRect(0, 0, 512, 512);
+
+      // Brushed metal streaks
+      for (let i = 0; i < 900; i++) {
+        g.fillStyle = i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+        g.fillRect(0, Math.random() * 512, 512, 1);
+      }
+      // Panel seams & rivets
+      g.strokeStyle = '#2d2d2d';
+      g.lineWidth = 3;
+      g.strokeRect(24, 24, 464, 464);
+      g.beginPath();
+      g.moveTo(24, 256); g.lineTo(488, 256);
+      g.moveTo(256, 24); g.lineTo(256, 488);
+      g.stroke();
+
+      g.fillStyle = '#b8b8b8';
+      for (let x = 48; x < 480; x += 64) {
+        for (const y of [44, 468]) {
+          g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill();
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    const armorBump = createArmorTextures();
+
+    // --- Three.js Scene ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(36, threeMount.clientWidth / threeMount.clientHeight, 0.1, 100);
+    camera.position.set(1.6, 1.55, 6.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    renderer.setSize(threeMount.clientWidth, threeMount.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.3;
+    renderer.shadowMap.enabled = true;
+    threeMount.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const keyLight = new THREE.DirectionalLight(0xe0f2fe, 3.0);
+    keyLight.position.set(4, 6, 5);
+    keyLight.castShadow = true;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.PointLight(0xfb923c, 4.0, 14);
+    rimLight.position.set(-4, 2.5, -2.5);
+    scene.add(rimLight);
+    scene.add(new THREE.AmbientLight(0x1e293b, 1.2));
+
+    // Holographic floor & scan ring
+    const floorGrid = new THREE.GridHelper(8, 22, 0x38bdf8, 0x0b2540);
+    floorGrid.position.y = -1.75;
+    scene.add(floorGrid);
+
+    const scanRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.15, 1.28, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+    );
+    scanRing.rotation.x = -Math.PI / 2;
+    scanRing.position.y = -1.72;
+    scene.add(scanRing);
+
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x2b3648, metalness: 0.88, roughness: 0.28, bumpMap: armorBump, bumpScale: 0.04
+    });
+    const darkFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x111827, metalness: 0.72, roughness: 0.52
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 2.2, roughness: 0.2
+    });
+
+    const mechRoot = new THREE.Group();
+    scene.add(mechRoot);
+
+    // Pelvis & Spine
+    const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.42, 0.36, 8), darkFrameMat);
+    pelvis.position.y = -0.35;
+    mechRoot.add(pelvis);
+
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.y = 0.05;
+    mechRoot.add(torsoGroup);
+
+    const chestHull = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.62, 1.25, 6), hullMat);
+    chestHull.scale.set(1.18, 1, 0.78);
+    chestHull.position.y = 0.62;
+    chestHull.castShadow = true;
+    torsoGroup.add(chestHull);
+
+    const reactorRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.055, 12, 28), glowMat);
+    reactorRing.position.set(0, 0.74, 0.52);
+    torsoGroup.add(reactorRing);
+
+    const reactorCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 1), glowMat);
+    reactorCore.position.set(0, 0.74, 0.52);
+    torsoGroup.add(reactorCore);
+
+    // Backpack & Thruster Plumes
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.42), darkFrameMat);
+    pack.position.set(0, 0.68, -0.58);
+    torsoGroup.add(pack);
+
+    const plumeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
+    const plumes = [-0.28, 0.28].map((x) => {
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.24, 12), darkFrameMat);
+      nozzle.position.set(x, 0.25, -0.78);
+      nozzle.rotation.x = 0.35;
+      torsoGroup.add(nozzle);
+
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.85, 12, 1, true), plumeMat);
+      cone.position.set(x, -0.22, -0.94);
+      cone.rotation.x = Math.PI - 0.35;
+      torsoGroup.add(cone);
+      return cone;
+    });
+
+    // Sculpted Head & Visor
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.48, 0.04);
+    torsoGroup.add(headGroup);
+
+    const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.52, 0.68), hullMat);
+    headGroup.add(helmet);
+
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.76), glowMat);
+    crest.position.set(0, 0.26, 0.04);
+    headGroup.add(crest);
+
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.08), glowMat);
+    visor.position.set(0, 0.04, 0.35);
+    headGroup.add(visor);
+
+    // Articulated 2-Segment Arms with Pauldrons
+    function buildArm(side) {
+      const shoulderPivot = new THREE.Group();
+      shoulderPivot.position.set(side * 1.12, 1.05, 0);
+      torsoGroup.add(shoulderPivot);
+
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hullMat);
+      pauldron.scale.set(1.15, 0.9, 1.05);
+      pauldron.position.set(side * 0.14, 0.12, 0);
+      shoulderPivot.add(pauldron);
+
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.76, 10), darkFrameMat);
+      upperArm.position.y = -0.36;
+      shoulderPivot.add(upperArm);
+
+      const elbowPivot = new THREE.Group();
+      elbowPivot.position.y = -0.76;
+      shoulderPivot.add(elbowPivot);
+
+      const elbowJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.34, 12), hullMat);
+      elbowJoint.rotation.z = Math.PI / 2;
+      elbowPivot.add(elbowJoint);
+
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.78, 0.38), hullMat);
+      forearm.position.y = -0.4;
+      elbowPivot.add(forearm);
+
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.55, 4), glowMat);
+      blade.rotation.x = Math.PI / 2;
+      blade.position.set(0, -0.76, 0.35);
+      elbowPivot.add(blade);
+
+      return { shoulderPivot, elbowPivot };
+    }
+    const armL = buildArm(-1);
+    const armR = buildArm(1);
+
+    // Armored Legs
+    function buildLeg(side) {
+      const g = new THREE.Group();
+      g.position.set(side * 0.44, -0.48, 0);
+      mechRoot.add(g);
+
+      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.46), hullMat);
+      thigh.position.y = -0.34;
+      g.add(thigh);
+
+      const knee = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.2), glowMat);
+      knee.position.set(0, -0.72, 0.24);
+      g.add(knee);
+
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.85, 8), hullMat);
+      shin.position.y = -1.12;
+      g.add(shin);
+
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.76), darkFrameMat);
+      foot.position.set(0, -1.52, 0.14);
+      g.add(foot);
+      return g;
+    }
+    buildLeg(-1);
+    buildLeg(1);
+
+    camera.lookAt(0, 0.35, 0);
+
+    function resize() {
+      const dpr = Math.min(devicePixelRatio || 1, 1.75);
+      camCanvas.width = Math.floor(innerWidth * dpr);
+      camCanvas.height = Math.floor(innerHeight * dpr);
+      cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      fxCanvas.width = Math.floor(innerWidth * dpr);
+      fxCanvas.height = Math.floor(innerHeight * dpr);
+      fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      if (threeMount.clientWidth && threeMount.clientHeight) {
+        camera.aspect = threeMount.clientWidth / threeMount.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(threeMount.clientWidth, threeMount.clientHeight);
+      }
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    const logs = ['mecha_rig.init(AEGIS_MK_IX)', 'pbr_armor.bind(bump+env)', 'hand_ik.ready()'];
+    function pushLog(line) {
+      logs.push(line);
+      if (logs.length > 9) logs.shift();
+      consoleLog.innerHTML = logs.map((l, i) => {
+        const cls = i === logs.length - 1 ? 'tag-ok' : (l.includes('dispatch') ? 'tag-warn' : 'tag-cyan');
+        return `<div class="${cls}">&gt; ${l}</div>`;
+      }).join('');
+    }
+    pushLog('awaiting gesture...');
+
+    function setAction(key, quiet = false) {
+      if (!ACTIONS[key]) return;
+      const changed = currentAction !== key;
+      currentAction = key;
+      const spec = ACTIONS[key];
+      agentState.textContent = spec.label;
+      agentTask.textContent = spec.task;
+      glowMat.color.setHex(spec.color);
+      glowMat.emissive.setHex(spec.color);
+      plumeMat.color.setHex(spec.color);
+      document.querySelectorAll('button[data-action]').forEach((b) =>
+        b.classList.toggle('active', b.dataset.action === key)
+      );
+      if (changed && !quiet) pushLog(`dispatch("${spec.task}") -> OK`);
+    }
+
+    document.querySelectorAll('button[data-action]').forEach((b) =>
+      b.addEventListener('click', () => setAction(b.dataset.action))
+    );
+
+    function countFingers(lm) {
+      const tips = [8, 12, 16, 20];
+      const pips = [6, 10, 14, 18];
+      let c = 0;
+      for (let i = 0; i < 4; i++) if (lm[tips[i]].y < lm[pips[i]].y - 0.03) c++;
+      if (Math.hypot(lm[4].x - lm[17].x, lm[4].y - lm[17].y) > 0.16) c++;
+      return c;
+    }
+
+    async function initModel() {
+      if (handLandmarker) return handLandmarker;
+      camStatus.textContent = 'AI: LOADING';
+      const vision = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+          delegate: 'GPU'
+        },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.45,
+        minTrackingConfidence: 0.45
+      });
+      return handLandmarker;
+    }
+
+    btnCam.addEventListener('click', async () => {
+      if (running) {
+        stream?.getTracks().forEach((t) => t.stop());
+        stream = null; running = false; hands = [];
+        btnCam.textContent = 'START CAM';
+        btnCam.classList.remove('stop'); btnCam.classList.add('primary');
+        camStatus.textContent = 'CAM: OFF';
+        confLabel.textContent = '0%';
+        return;
+      }
+      try {
+        await initModel();
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        running = true;
+        btnCam.textContent = 'STOP CAM';
+        btnCam.classList.remove('primary'); btnCam.classList.add('stop');
+        camStatus.textContent = 'TRACKING: LIVE';
+      } catch {
+        camStatus.textContent = 'CAM: BLOCKED';
+      }
+    });
+
+    btnSnap.addEventListener('click', () => {
+      const snap = document.createElement('canvas');
+      snap.width = innerWidth; snap.height = innerHeight;
+      const sctx = snap.getContext('2d');
+      sctx.drawImage(camCanvas, 0, 0, snap.width, snap.height);
+      sctx.drawImage(renderer.domElement, 14, 14, threeMount.clientWidth, threeMount.clientHeight);
+      sctx.drawImage(fxCanvas, 0, 0, snap.width, snap.height);
+      const a = document.createElement('a');
+      a.download = `aegis-mecha-${Date.now()}.png`;
+      a.href = snap.toDataURL('image/png');
+      a.click();
+    });
+
+    function drawTendons(lm, w, h, t) {
+      const anchorX = w * 0.56;
+      const anchorY = h * 0.54;
+      const tips = [4, 8, 12, 16, 20];
+
+      fctx.save();
+      fctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < tips.length; i++) {
+        const pt = lm[tips[i]];
+        const tx = (1 - pt.x) * w;
+        const ty = pt.y * h;
+        const cpX = (anchorX + tx) * 0.5 + Math.sin(t * 5 + i) * 28;
+        const cpY = (anchorY + ty) * 0.5 - 42;
+        const grad = fctx.createLinearGradient(anchorX, anchorY, tx, ty);
+        grad.addColorStop(0, 'rgba(251, 146, 60, 0.12)');
+        grad.addColorStop(0.6, 'rgba(251, 191, 36, 0.85)');
+        grad.addColorStop(1, '#fff7ed');
+        fctx.strokeStyle = grad;
+        fctx.lineWidth = 2.4;
+        fctx.beginPath();
+        fctx.moveTo(anchorX, anchorY);
+        fctx.quadraticCurveTo(cpX, cpY, tx, ty);
+        fctx.stroke();
+      }
+      fctx.restore();
+    }
+
+    let frames = 0;
+    let lastFpsAt = performance.now();
+    let candidateGesture = -1;
+    let candidateCount = 0;
+    let handTiltX = 0;
+
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const w = innerWidth, h = innerHeight;
+      const t = now * 0.001;
+
+      frames++;
+      if (now - lastFpsAt >= 500) {
+        fpsLabel.textContent = String(Math.round((frames * 1000) / (now - lastFpsAt)));
+        frames = 0;
+        lastFpsAt = now;
+      }
+
+      if (running && video.readyState >= 2) {
+        cctx.save();
+        cctx.translate(w, 0); cctx.scale(-1, 1);
+        cctx.filter = 'contrast(1.1) saturate(1.1) brightness(0.88)';
+        cctx.drawImage(video, 0, 0, w, h);
+        cctx.restore();
+
+        if (handLandmarker && now - lastDetectAt > 42) {
+          lastDetectAt = now;
+          const res = handLandmarker.detectForVideo(video, now);
+          hands = res.landmarks || [];
+          if (hands.length > 0) {
+            const f = countFingers(hands[0]);
+            handTiltX = (0.5 - hands[0][9].x) * 0.9;
+            confLabel.textContent = '97%';
+
+            // Debounce 4 frames so flicker doesn't spam actions
+            if (f === candidateGesture) candidateCount++;
+            else { candidateGesture = f; candidateCount = 1; }
+
+            if (candidateCount >= 4) {
+              gestureBadge.textContent = `GESTURE: ${f}`;
+              if (f === 0) setAction('lift');
+              else if (f === 1) setAction('aim');
+              else if (f === 2) setAction('recon');
+              else if (f === 3) setAction('guard');
+              else if (f === 4) setAction('overdrive');
+              else setAction('scan');
+            }
+          } else {
+            confLabel.textContent = '0%';
+            handTiltX *= 0.9;
+          }
+        }
+      } else {
+        const bg = cctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, '#070b14');
+        bg.addColorStop(1, '#121827');
+        cctx.fillStyle = bg;
+        cctx.fillRect(0, 0, w, h);
+      }
+
+      fctx.clearRect(0, 0, w, h);
+      if (running && hands.length > 0) {
+        for (const lm of hands) drawTendons(lm, w, h, t);
+      }
+
+      // Smooth articulated Mecha animation
+      const spec = ACTIONS[currentAction];
+      mechRoot.position.y = THREE.MathUtils.lerp(mechRoot.position.y, spec.lift + Math.sin(t * 2.4) * 0.06, 0.09);
+      torsoGroup.rotation.y = THREE.MathUtils.lerp(torsoGroup.rotation.y, spec.torsoY + handTiltX * 0.45, 0.1);
+      headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, handTiltX * 0.65, 0.12);
+
+      armL.shoulderPivot.rotation.x = THREE.MathUtils.lerp(armL.shoulderPivot.rotation.x, spec.shL, 0.11);
+      armL.elbowPivot.rotation.x = THREE.MathUtils.lerp(armL.elbowPivot.rotation.x, spec.elL, 0.11);
+      armR.shoulderPivot.rotation.x = THREE.MathUtils.lerp(armR.shoulderPivot.rotation.x, spec.shR, 0.11);
+      armR.elbowPivot.rotation.x = THREE.MathUtils.lerp(armR.elbowPivot.rotation.x, spec.elR, 0.11);
+
+      reactorCore.rotation.y += 0.06;
+      reactorCore.rotation.x += 0.04;
+      scanRing.rotation.z = t * 0.8;
+
+      const plumeScale = spec.thrust * (0.85 + Math.sin(t * 32) * 0.22);
+      plumes.forEach((p) => p.scale.set(1, plumeScale, 1));
+
+      renderer.render(scene, camera);
+    }
+
+    setAction('scan', true);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
